@@ -34,10 +34,9 @@
 ## Quick Start (Google Colab)
 
 ```bash
-!git clone https://github.com/fszyszkv/canvil-ai.git
-%cd canvil-ai
+!git clone https://github.com/fszyszkv/Canvil.git
+%cd Canvil
 !bash scripts/start_colab.sh
 ```
 
 Paste the generated `https://*.trycloudflare.com` URL into the **Canvil** Web UI settings.
-"# Canvil" 
