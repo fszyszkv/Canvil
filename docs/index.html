@@ -7,47 +7,85 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <div class="app">
-    <header class="topbar">
-      <div class="brand">
-        <span class="dot"></span>
-        <h1>Canvil</h1>
+  <div class="layout">
+    <!-- Lewy panel (styl LibreChat) -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-top">
+        <button id="newChatBtn" class="new-chat-btn">
+          <span>＋</span> Nowy czat
+        </button>
+        <button id="closeSidebarBtn" class="icon-btn mobile-only" title="Zamknij panel">✕</button>
       </div>
-      <div class="controls">
-        <select id="modelSelect" title="Wybierz model">
-          <option value="CM 1.0 Code">CM 1.0 Code</option>
-          <option value="CM 1.0">CM 1.0</option>
-          <option value="CM 2.0 Code">CM 2.0 Code</option>
-        </select>
-        <button id="settingsBtn" class="btn-ghost">Połączenie</button>
-        <button id="clearBtn" class="btn-ghost">Wyczyść</button>
-      </div>
-    </header>
 
-    <div id="settingsPanel" class="settings hidden">
-      <div class="field">
-        <label for="apiUrl">Adres serwera Canvil (Colab / Lokalny)</label>
-        <input id="apiUrl" type="text" placeholder="https://xxxx.trycloudflare.com lub http://127.0.0.1:8000" />
+      <div class="sidebar-section-label">Historia rozmów</div>
+      <div id="chatList" class="chat-list"></div>
+
+      <div class="sidebar-footer">
+        <button id="openSettingsBtn" class="profile-btn">
+          <div class="avatar-mini">C</div>
+          <div class="profile-info">
+            <span class="profile-name">Canvil</span>
+            <span id="connStatus" class="conn-status">● Nie sprawdzono</span>
+          </div>
+          <span class="gear">⚙</span>
+        </button>
       </div>
-      <div class="field">
-        <label for="apiKey">Klucz API</label>
-        <input id="apiKey" type="password" placeholder="canvil-local-secret" />
+    </aside>
+
+    <!-- Główny obszar czatu -->
+    <div class="main">
+      <header class="header">
+        <div class="header-left">
+          <button id="toggleSidebarBtn" class="icon-btn" title="Pokaż/ukryj pasek boczny">☰</button>
+          <div class="model-picker">
+            <span class="brand-badge">Canvil</span>
+            <select id="modelSelect" title="Wybierz model">
+              <option value="CM 1.0 Code">CM 1.0 Code</option>
+              <option value="CM 1.0">CM 1.0</option>
+              <option value="CM 2.0 Code">CM 2.0 Code</option>
+            </select>
+          </div>
+        </div>
+        <div class="header-right">
+          <button id="quickSettingsBtn" class="pill-btn">⚙ Połączenie</button>
+        </div>
+      </header>
+
+      <main id="messages" class="messages"></main>
+
+      <div class="composer-wrap">
+        <form id="composer" class="composer">
+          <textarea id="promptInput" rows="1" placeholder="Napisz wiadomość do Canvil..."></textarea>
+          <button id="sendBtn" type="submit" class="send-btn" title="Wyślij">↑</button>
+        </form>
+        <div class="disclaimer">Canvil AI • Połączenie przez własny serwer (Google Colab / RTX 3060)</div>
       </div>
-      <button id="saveSettings" class="btn-primary">Zapisz</button>
     </div>
-
-    <main id="chat" class="chat">
-      <div class="empty-state">
-        <h2>Canvil</h2>
-        <p>Wybierz model <strong>CM 1.0 Code</strong>, <strong>CM 1.0</strong> lub <strong>CM 2.0 Code</strong> i wpisz zadanie.</p>
-      </div>
-    </main>
-
-    <form id="composer" class="composer">
-      <textarea id="promptInput" rows="1" placeholder="Napisz polecenie do Canvil... (Enter = wyślij, Shift+Enter = nowa linia)"></textarea>
-      <button id="sendBtn" type="submit" class="btn-primary">Wyślij</button>
-    </form>
   </div>
+
+  <!-- Modal ustawień połączenia -->
+  <div id="settingsModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Połączenie z serwerem Canvil</h3>
+        <button id="closeModalBtn" class="icon-btn">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="field-label" for="apiUrl">Adres serwera (link z Google Colab lub lokalny)</label>
+        <input id="apiUrl" type="text" placeholder="https://xxxx.trycloudflare.com lub http://127.0.0.1:8000" />
+
+        <label class="field-label" for="apiKey">Klucz API</label>
+        <input id="apiKey" type="password" placeholder="canvil-local-secret" />
+
+        <div id="testResult" class="test-result"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="testConnBtn" class="btn-secondary" type="button">Testuj połączenie</button>
+        <button id="saveSettingsBtn" class="btn-primary" type="button">Zapisz</button>
+      </div>
+    </div>
+  </div>
+
   <script src="app.js"></script>
 </body>
 </html>
