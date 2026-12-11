@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: canvil-ui
+    runtime: docker
+    dockerfilePath: ./render/Dockerfile
+    plan: free
+    envVars:
+      - key: PORT
+        value: "3210"
+      - key: OPENAI_API_KEY
+        value: "canvil-local-secret"
+      - key: OPENAI_PROXY_URL
+        value: "http://127.0.0.1:8000/v1"
+      - key: OPENAI_MODEL_LIST
+        value: "-all,+CM 1.0 Code,+CM 1.0,+CM 2.0 Code"
