@@ -1,15 +1,41 @@
 services:
   - type: web
-    name: canvil-ui
+    name: canvil-librechat
     runtime: docker
     dockerfilePath: ./render/Dockerfile
     plan: free
     envVars:
       - key: PORT
-        value: "3210"
-      - key: OPENAI_API_KEY
+        value: "3080"
+      - key: HOST
+        value: "0.0.0.0"
+      - key: NODE_OPTIONS
+        value: "--max-old-space-size=384"
+      - key: APP_TITLE
+        value: "Canvil"
+      - key: CUSTOM_FOOTER
+        value: "Canvil AI"
+      - key: ENDPOINTS
+        value: "custom"
+      - key: SEARCH
+        value: "false"
+      - key: ALLOW_EMAIL_LOGIN
+        value: "true"
+      - key: ALLOW_REGISTRATION
+        value: "true"
+      - key: ALLOW_SOCIAL_LOGIN
+        value: "false"
+      - key: CANVIL_API_KEY
         value: "canvil-local-secret"
-      - key: OPENAI_PROXY_URL
-        value: "http://127.0.0.1:8000/v1"
-      - key: OPENAI_MODEL_LIST
-        value: "-all,+CM 1.0 Code,+CM 1.0,+CM 2.0 Code"
+      - key: CANVIL_BASE_URL
+        sync: false
+      - key: MONGO_URI
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: CREDS_KEY
+        value: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      - key: CREDS_IV
+        value: "0123456789abcdef0123456789abcdef"

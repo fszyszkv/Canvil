@@ -1,0 +1,22 @@
+version: 1.3.19
+cache: true
+
+interface:
+  customWelcome: "Witaj w Canvil"
+  endpointsMenu: true
+  modelSelect: true
+
+endpoints:
+  custom:
+    - name: "Canvil"
+      apiKey: "${CANVIL_API_KEY}"
+      baseURL: "${CANVIL_BASE_URL}"
+      models:
+        default:
+          - "CM 1.0 Code"
+          - "CM 1.0"
+          - "CM 2.0 Code"
+        fetch: false
+      titleConvo: true
+      titleModel: "CM 1.0 Code"
+      modelDisplayLabel: "Canvil"

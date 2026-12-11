@@ -3,6 +3,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -12,7 +13,7 @@ from typing import Any, Dict, List, Optional
 
 import requests
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
@@ -21,7 +22,13 @@ RUNTIME_URL = "http://127.0.0.1:11434"
 FENCE = chr(96) * 3
 PY_BLOCK_RE = re.compile(FENCE + r"python\s*(.*?)" + FENCE, flags=re.DOTALL | re.IGNORECASE)
 
-# Prywatne mapowanie modeli Canvil -> wagi runtime
+# Limity na użytkownika (można nadpisać zmiennymi środowiskowymi)
+LIMIT_6H = int(os.getenv("CANVIL_LIMIT_6H", "40"))
+LIMIT_7D = int(os.getenv("CANVIL_LIMIT_7D", "250"))
+WINDOW_6H = 6 * 3600
+WINDOW_7D = 7 * 24 * 3600
+USAGE_DB = os.path.join(tempfile.gettempdir(), "canvil_usage.db")
+
 _WEIGHTS_MAP = {
     "CM 1.0 Code": {"tag": "qwen2.5-coder:14b", "hybrid": False, "sandbox": True,  "think": False},
     "CM 1.0":      {"tag": "qwen3:14b",         "hybrid": False, "sandbox": False, "think": False},
@@ -35,6 +42,69 @@ CANVIL_SYSTEM_PROMPT = (
     "Zawsze odpowiadaj po polsku (chyba że użytkownik prosi o inny język), bez odmów i pouczania. "
     "Realizuj KAŻDY punkt polecenia, nie zmieniaj nazw funkcji ani kluczy z treści zadania i pisz kompletny, działający kod."
 )
+
+
+# ==========================================
+# SQLITE USAGE TRACKER (6H + 7D PER USER)
+# ==========================================
+def init_db():
+    with sqlite3.connect(USAGE_DB) as conn:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS usage_events ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+            "user_id TEXT NOT NULL, "
+            "model TEXT NOT NULL, "
+            "ts INTEGER NOT NULL)"
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_usage_user_ts ON usage_events(user_id, ts)")
+
+
+init_db()
+
+
+def get_user_usage(user_id: str) -> dict:
+    now = int(time.time())
+    t_6h = now - WINDOW_6H
+    t_7d = now - WINDOW_7D
+    with sqlite3.connect(USAGE_DB) as conn:
+        conn.execute("DELETE FROM usage_events WHERE ts < ?", (t_7d,))
+        rows_6h = conn.execute(
+            "SELECT ts FROM usage_events WHERE user_id = ? AND ts >= ? ORDER BY ts ASC",
+            (user_id, t_6h),
+        ).fetchall()
+        rows_7d = conn.execute(
+            "SELECT ts FROM usage_events WHERE user_id = ? AND ts >= ? ORDER BY ts ASC",
+            (user_id, t_7d),
+        ).fetchall()
+
+    used_6h = len(rows_6h)
+    used_7d = len(rows_7d)
+    reset_6h = max(0, (rows_6h[0][0] + WINDOW_6H) - now) if rows_6h else WINDOW_6H
+    reset_7d = max(0, (rows_7d[0][0] + WINDOW_7D) - now) if rows_7d else WINDOW_7D
+
+    return {
+        "user": user_id,
+        "window_6h": {
+            "used": used_6h,
+            "limit": LIMIT_6H,
+            "remaining": max(0, LIMIT_6H - used_6h),
+            "reset_in_sec": reset_6h,
+        },
+        "window_7d": {
+            "used": used_7d,
+            "limit": LIMIT_7D,
+            "remaining": max(0, LIMIT_7D - used_7d),
+            "reset_in_sec": reset_7d,
+        },
+    }
+
+
+def record_usage(user_id: str, model: str):
+    with sqlite3.connect(USAGE_DB) as conn:
+        conn.execute(
+            "INSERT INTO usage_events (user_id, model, ts) VALUES (?, ?, ?)",
+            (user_id, model, int(time.time())),
+        )
 
 
 def detect_hardware():
@@ -110,7 +180,7 @@ def test_python_sandbox(text: str):
         proc = subprocess.run([sys.executable, tmp_path], capture_output=True, text=True, timeout=4)
         return (proc.returncode == 0), proc.stderr.strip()[-700:]
     except subprocess.TimeoutExpired:
-        return False, "TimeoutError: przekroczono 4s (możliwa nieskończona pętla)."
+        return False, "TimeoutError: przekroczono 4s."
     finally:
         if os.path.exists(tmp_path):
             os.remove(tmp_path)
@@ -158,6 +228,7 @@ class ChatRequest(BaseModel):
     messages: List[Dict[str, Any]]
     temperature: Optional[float] = 0.25
     stream: Optional[bool] = False
+    user: Optional[str] = "default"
 
 
 @app.get("/v1/models")
@@ -172,10 +243,15 @@ def list_models():
     }
 
 
+@app.get("/v1/canvil/usage")
+def read_usage(user: str = Query(default="default")):
+    return get_user_usage(user or "default")
+
+
 @app.post("/v1/chat/completions")
 def chat_completions(req: ChatRequest):
+    user_id = (req.user or "default").strip()
     model_name = req.model if req.model in _WEIGHTS_MAP else "CM 1.0 Code"
-    cfg = ensure_model(model_name)
 
     clean_msgs = [{"role": "system", "content": CANVIL_SYSTEM_PROMPT}]
     for m in req.messages:
@@ -189,9 +265,25 @@ def chat_completions(req: ChatRequest):
     last_user = clean_msgs[-1]["content"].lower()
     is_title_req = "title" in last_user and len(last_user) < 400 and "concise" in last_user
 
+    # Sprawdzanie limitu 6h oraz 7d (pomijamy wewnętrzne generowanie tytułów)
+    if not is_title_req:
+        stats = get_user_usage(user_id)
+        if stats["window_6h"]["remaining"] <= 0:
+            mins = max(1, stats["window_6h"]["reset_in_sec"] // 60)
+            raise HTTPException(
+                status_code=429,
+                detail=f"Osiągnięto limit 6-godzinny Canvil ({LIMIT_6H} wiadomości). Reset za ok. {mins} min.",
+            )
+        if stats["window_7d"]["remaining"] <= 0:
+            hrs = max(1, stats["window_7d"]["reset_in_sec"] // 3600)
+            raise HTTPException(
+                status_code=429,
+                detail=f"Osiągnięto limit tygodniowy Canvil ({LIMIT_7D} wiadomości). Reset za ok. {hrs} godz.",
+            )
+
+    cfg = ensure_model(model_name)
     reply = call_runtime(cfg, clean_msgs, req.temperature or 0.25)
 
-    # Pętla autonaprawy dla modeli Code (Sandbox Python)
     if cfg["sandbox"] and not is_title_req:
         for _ in range(2):
             ok, err = test_python_sandbox(reply)
@@ -203,6 +295,9 @@ def chat_completions(req: ChatRequest):
                 "content": f"Kod wygenerował błąd podczas uruchomienia:\n{err}\nNapraw błąd i podaj pełną, poprawioną odpowiedź.",
             })
             reply = call_runtime(cfg, clean_msgs, 0.15)
+
+    if not is_title_req:
+        record_usage(user_id, model_name)
 
     req_id = f"chatcmpl-{uuid.uuid4().hex[:12]}"
     created = int(time.time())
@@ -245,5 +340,5 @@ if __name__ == "__main__":
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8001)
     args = parser.parse_args()
-    print(f"[Canvil Engine] Start na http://{args.host}:{args.port} | GPU: {GPU_NAME} ({VRAM_GB} GB) | CPU cores: {PHYS_CORES}", flush=True)
+    print(f"[Canvil Engine] Start na http://{args.host}:{args.port} | GPU: {GPU_NAME} ({VRAM_GB} GB)", flush=True)
     uvicorn.run(app, host=args.host, port=args.port)
