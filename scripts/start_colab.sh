@@ -26,12 +26,7 @@ else
 fi
 sleep 5
 
-# 4. Tunel HTTPS Cloudflare dla GitHub Pages / LibreChat
-if [ ! -f ./cloudflared ]; then
-  wget -q https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -O cloudflared
-  chmod +x cloudflared
-fi
-
+# 4. Tunel HTTPS (localhost.run — bez limitow 429)
 echo "[4/4] Otwieranie tunelu HTTPS..."
-echo "Skopiuj adres https://*.trycloudflare.com i wklej w ustawieniach Canvil (GitHub Pages)."
-./cloudflared tunnel --url http://127.0.0.1:8000
+echo "Skopiuj adres https://*.lhr.life i wklej w ustawieniach Canvil."
+ssh -o StrictHostKeyChecking=no -o ServerAliveInterval=30 -R 80:127.0.0.1:8000 nokey@localhost.run
