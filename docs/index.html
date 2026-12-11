@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Canvil</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="dot"></span>
+        <h1>Canvil</h1>
+      </div>
+      <div class="controls">
+        <select id="modelSelect" title="Wybierz model">
+          <option value="CM 1.0 Code">CM 1.0 Code</option>
+          <option value="CM 1.0">CM 1.0</option>
+          <option value="CM 2.0 Code">CM 2.0 Code</option>
+        </select>
+        <button id="settingsBtn" class="btn-ghost">Połączenie</button>
+        <button id="clearBtn" class="btn-ghost">Wyczyść</button>
+      </div>
+    </header>
+
+    <div id="settingsPanel" class="settings hidden">
+      <div class="field">
+        <label for="apiUrl">Adres serwera Canvil (Colab / Lokalny)</label>
+        <input id="apiUrl" type="text" placeholder="https://xxxx.trycloudflare.com lub http://127.0.0.1:8000" />
+      </div>
+      <div class="field">
+        <label for="apiKey">Klucz API</label>
+        <input id="apiKey" type="password" placeholder="canvil-local-secret" />
+      </div>
+      <button id="saveSettings" class="btn-primary">Zapisz</button>
+    </div>
+
+    <main id="chat" class="chat">
+      <div class="empty-state">
+        <h2>Canvil</h2>
+        <p>Wybierz model <strong>CM 1.0 Code</strong>, <strong>CM 1.0</strong> lub <strong>CM 2.0 Code</strong> i wpisz zadanie.</p>
+      </div>
+    </main>
+
+    <form id="composer" class="composer">
+      <textarea id="promptInput" rows="1" placeholder="Napisz polecenie do Canvil... (Enter = wyślij, Shift+Enter = nowa linia)"></textarea>
+      <button id="sendBtn" type="submit" class="btn-primary">Wyślij</button>
+    </form>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
