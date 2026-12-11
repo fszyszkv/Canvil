@@ -1,31 +1,38 @@
 const sidebar = document.getElementById("sidebar");
-const toggleSidebarBtn = document.getElementById("toggleSidebarBtn");
-const closeSidebarBtn = document.getElementById("closeSidebarBtn");
+const collapseSidebarBtn = document.getElementById("collapseSidebarBtn");
+const expandSidebarBtn = document.getElementById("expandSidebarBtn");
 const newChatBtn = document.getElementById("newChatBtn");
 const chatListEl = document.getElementById("chatList");
-const messagesEl = document.getElementById("messages");
+const chatTitleBar = document.getElementById("chatTitleBar");
+const threadEl = document.getElementById("thread");
 const composerEl = document.getElementById("composer");
 const promptInput = document.getElementById("promptInput");
 const sendBtn = document.getElementById("sendBtn");
-const modelSelect = document.getElementById("modelSelect");
+
+const modelTrigger = document.getElementById("modelTrigger");
+const modelDropdown = document.getElementById("modelDropdown");
+const currentModelLabel = document.getElementById("currentModelLabel");
 
 const settingsModal = document.getElementById("settingsModal");
 const openSettingsBtn = document.getElementById("openSettingsBtn");
-const quickSettingsBtn = document.getElementById("quickSettingsBtn");
+const topSettingsBtn = document.getElementById("topSettingsBtn");
 const closeModalBtn = document.getElementById("closeModalBtn");
 const apiUrlInput = document.getElementById("apiUrl");
 const apiKeyInput = document.getElementById("apiKey");
 const testConnBtn = document.getElementById("testConnBtn");
 const saveSettingsBtn = document.getElementById("saveSettingsBtn");
 const testResultEl = document.getElementById("testResult");
-const connStatusEl = document.getElementById("connStatus");
+const statusDot = document.getElementById("statusDot");
+const pillDot = document.getElementById("pillDot");
+const connSub = document.getElementById("connSub");
 
-const FENCE = String.fromCharCode(96).repeat(3);
-const CODE_RE = new RegExp(FENCE + "(\\w*)\\n([\\s\\S]*?)" + FENCE, "g");
-const INLINE_RE = new RegExp(String.fromCharCode(96) + "([^" + String.fromCharCode(96) + "]+)" + String.fromCharCode(96), "g");
+const SPARK_SVG = '<svg viewBox="0 0 24 24" fill="none"><path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z" fill="currentColor"/></svg>';
+const COPY_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+const TRASH_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>';
 
 let chats = JSON.parse(localStorage.getItem("canvil_chats") || "[]");
 let activeChatId = null;
+let selectedModel = localStorage.getItem("canvil_model") || "CM 1.0 Code";
 
 function getConfig() {
   return {
@@ -38,40 +45,88 @@ function saveChats() {
   localStorage.setItem("canvil_chats", JSON.stringify(chats));
 }
 
+function setStatus(state, label) {
+  statusDot.className = "status-dot " + state;
+  pillDot.className = "pill-dot " + state;
+  connSub.textContent = label;
+}
+
 function escapeHtml(str) {
   return str.replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
 }
 
-function renderMarkdown(text) {
-  let html = escapeHtml(text);
-  const blocks = [];
-  html = html.replace(CODE_RE, (_, lang, code) => {
-    const id = blocks.length;
-    const label = lang || "code";
-    blocks.push(
-      '<div class="code-block"><div class="code-header"><span>' + label +
-      '</span><button type="button" class="copy-btn" data-copy="' + id + '">Kopiuj</button></div>' +
-      '<pre><code data-code-id="' + id + '">' + code + '</code></pre></div>'
-    );
-    return "@@CODEBLOCK_" + id + "@@";
-  });
-  html = html.replace(INLINE_RE, '<code class="inline">$1</code>');
-  html = html.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
-  html = html.replace(/\n/g, "<br>");
-  blocks.forEach((b, i) => {
-    html = html.replace("@@CODEBLOCK_" + i + "@@", b);
-  });
-  return html;
+// Configure Marked + Highlight.js
+if (window.marked) {
+  marked.setOptions({ breaks: true, gfm: true });
 }
 
-messagesEl.addEventListener("click", (e) => {
-  const btn = e.target.closest(".copy-btn");
+function renderMarkdown(text) {
+  if (!window.marked) return escapeHtml(text).replace(/\n/g, "<br>");
+  const rawHtml = marked.parse(text || "");
+  const temp = document.createElement("div");
+  temp.innerHTML = rawHtml;
+
+  temp.querySelectorAll("pre").forEach(pre => {
+    const codeEl = pre.querySelector("code");
+    const langMatch = (codeEl?.className || "").match(/language-([\w-]+)/);
+    const lang = langMatch ? langMatch : "code";
+    if (codeEl && window.hljs) {
+      hljs.highlightElement(codeEl);
+    }
+    const wrap = document.createElement("div");
+    wrap.className = "code-wrap";
+    wrap.innerHTML =
+      '<div class="code-bar"><span>' + escapeHtml(lang) + '</span>' +
+      '<button type="button" class="copy-code-btn">' + COPY_SVG + '<span>Copy</span></button></div>';
+    pre.parentNode.insertBefore(wrap, pre);
+    wrap.appendChild(pre);
+  });
+
+  return temp.innerHTML;
+}
+
+threadEl.addEventListener("click", (e) => {
+  const btn = e.target.closest(".copy-code-btn");
   if (!btn) return;
-  const pre = btn.closest(".code-block").querySelector("code");
-  navigator.clipboard.writeText(pre.textContent || "");
-  btn.textContent = "Skopiowano!";
-  setTimeout(() => (btn.textContent = "Kopiuj"), 1500);
+  const code = btn.closest(".code-wrap").querySelector("code")?.textContent || "";
+  navigator.clipboard.writeText(code);
+  const span = btn.querySelector("span");
+  if (span) {
+    span.textContent = "Copied";
+    setTimeout(() => (span.textContent = "Copy"), 1400);
+  }
 });
+
+// Model dropdown
+function updateModelUI() {
+  currentModelLabel.textContent = selectedModel;
+  modelDropdown.querySelectorAll(".model-option").forEach(opt => {
+    opt.classList.toggle("active", opt.dataset.model === selectedModel);
+  });
+}
+updateModelUI();
+
+modelTrigger.onclick = (e) => {
+  e.stopPropagation();
+  modelDropdown.classList.toggle("hidden");
+};
+modelDropdown.querySelectorAll(".model-option").forEach(opt => {
+  opt.onclick = () => {
+    selectedModel = opt.dataset.model;
+    localStorage.setItem("canvil_model", selectedModel);
+    updateModelUI();
+    modelDropdown.classList.add("hidden");
+  };
+});
+document.addEventListener("click", () => modelDropdown.classList.add("hidden"));
+
+// Sidebar toggle
+function setSidebar(collapsed) {
+  sidebar.classList.toggle("collapsed", collapsed);
+  expandSidebarBtn.classList.toggle("hidden", !collapsed);
+}
+collapseSidebarBtn.onclick = () => setSidebar(true);
+expandSidebarBtn.onclick = () => setSidebar(false);
 
 function renderSidebar() {
   chatListEl.innerHTML = "";
@@ -80,75 +135,85 @@ function renderSidebar() {
     item.className = "chat-item" + (c.id === activeChatId ? " active" : "");
     item.innerHTML =
       '<span class="chat-item-title">' + escapeHtml(c.title) + '</span>' +
-      '<button class="chat-del-btn" title="Usuń">✕</button>';
+      '<button class="chat-del" title="Delete chat">' + TRASH_SVG + '</button>';
     item.onclick = (e) => {
-      if (e.target.classList.contains("chat-del-btn")) {
+      if (e.target.closest(".chat-del")) {
         chats = chats.filter(x => x.id !== c.id);
         if (activeChatId === c.id) activeChatId = null;
         saveChats();
         renderSidebar();
-        renderMessages();
+        renderThread();
         return;
       }
       activeChatId = c.id;
       renderSidebar();
-      renderMessages();
+      renderThread();
     };
     chatListEl.appendChild(item);
   });
 }
 
 function renderWelcome() {
-  messagesEl.innerHTML =
+  chatTitleBar.textContent = "";
+  threadEl.innerHTML =
     '<div class="welcome">' +
-      '<div class="welcome-logo">C</div>' +
-      '<h2>W czym mogę Ci dzisiaj pomóc?</h2>' +
-      '<p>Wybierz model <strong>CM 1.0 Code</strong>, <strong>CM 1.0</strong> lub <strong>CM 2.0 Code</strong>.</p>' +
-      '<div class="starters">' +
-        '<div class="starter-card" data-prompt="Napisz szybki LRU Cache z TTL w Pythonie (złożoność O(1)) i dodaj testy."><strong>Algorytm w Pythonie</strong><span>LRU Cache z TTL i pełnymi testami</span></div>' +
-        '<div class="starter-card" data-prompt="Znajdź i napraw wyciek pamięci oraz błędy współbieżności w poniższym kodzie: "><strong>Debugowanie kodu</strong><span>Analiza błędów i poprawiona wersja</span></div>' +
-        '<div class="starter-card" data-prompt="Zaprojektuj architekturę szybkiego REST API w Ruście (Axum) z obsługą JWT."><strong>Architektura backendu</strong><span>Projekt API w Ruście lub Pythonie</span></div>' +
-        '<div class="starter-card" data-prompt="Rozwiąż krok po kroku trudną zagadkę logiczną i uzasadnij wynik."><strong>Logika i analiza</strong><span>Dedukcja krok po kroku</span></div>' +
+      '<div class="welcome-spark">' + SPARK_SVG + '</div>' +
+      '<h1>How can Canvil help you?</h1>' +
+      '<p>Select CM 1.0 Code, CM 1.0, or CM 2.0 Code below to begin.</p>' +
+      '<div class="suggestions">' +
+        '<div class="suggestion-card" data-prompt="Write an O(1) LRU Cache with TTL in Python and include edge-case tests."><strong>Build an algorithm</strong><span>O(1) LRU Cache with TTL &amp; unit tests</span></div>' +
+        '<div class="suggestion-card" data-prompt="Review the following code for bugs, race conditions, and memory leaks: "><strong>Debug my code</strong><span>Find root causes and get a clean fix</span></div>' +
+        '<div class="suggestion-card" data-prompt="Design a high-throughput Rust Axum API gateway with SSE streaming and JWT auth."><strong>System architecture</strong><span>Low-latency backend design in Rust</span></div>' +
+        '<div class="suggestion-card" data-prompt="Break down a complex logic problem step by step and verify every assumption."><strong>Deep reasoning</strong><span>Structured deduction &amp; verification</span></div>' +
       '</div>' +
     '</div>';
 
-  messagesEl.querySelectorAll(".starter-card").forEach(card => {
+  threadEl.querySelectorAll(".suggestion-card").forEach(card => {
     card.onclick = () => {
-      promptInput.value = card.getAttribute("data-prompt");
+      promptInput.value = card.dataset.prompt;
       promptInput.focus();
+      autoResize();
     };
   });
 }
 
-function appendMessageDom(role, content, modelLabel = "") {
-  const row = document.createElement("div");
-  row.className = "msg-row " + role;
+function appendMessage(role, content, modelLabel = "") {
+  const el = document.createElement("div");
+  el.className = "msg " + role;
   if (role === "user") {
-    row.innerHTML = '<div class="msg-bubble">' + escapeHtml(content) + '</div>';
+    el.innerHTML = '<div class="msg-body">' + escapeHtml(content) + '</div>';
   } else {
-    row.innerHTML =
-      '<div class="msg-avatar">C</div>' +
-      '<div class="msg-bubble">' +
-        '<div class="msg-model-tag">' + escapeHtml(modelLabel || "Canvil") + '</div>' +
-        '<div class="msg-content">' + renderMarkdown(content) + '</div>' +
+    el.innerHTML =
+      '<div class="assistant-badge">' + SPARK_SVG + '</div>' +
+      '<div class="assistant-col">' +
+        '<div class="assistant-meta">' + escapeHtml(modelLabel || "Canvil") + '</div>' +
+        '<div class="markdown-body">' + renderMarkdown(content) + '</div>' +
       '</div>';
   }
-  messagesEl.appendChild(row);
-  messagesEl.scrollTop = messagesEl.scrollHeight;
-  return row.querySelector(".msg-content");
+  threadEl.appendChild(el);
+  threadEl.scrollTop = threadEl.scrollHeight;
+  return el.querySelector(".markdown-body");
 }
 
-function renderMessages() {
+function renderThread() {
   const chat = chats.find(c => c.id === activeChatId);
   if (!chat || chat.messages.length === 0) {
     renderWelcome();
     return;
   }
-  messagesEl.innerHTML = "";
-  chat.messages.forEach(m => appendMessageDom(m.role, m.content, m.model));
+  chatTitleBar.textContent = chat.title;
+  threadEl.innerHTML = "";
+  chat.messages.forEach(m => appendMessage(m.role, m.content, m.model));
 }
 
-// Modal i test połączenia
+newChatBtn.onclick = () => {
+  activeChatId = null;
+  renderSidebar();
+  renderWelcome();
+  promptInput.focus();
+};
+
+// Settings modal
 function openModal() {
   const cfg = getConfig();
   apiUrlInput.value = cfg.url;
@@ -157,12 +222,13 @@ function openModal() {
   settingsModal.classList.remove("hidden");
 }
 openSettingsBtn.onclick = openModal;
-quickSettingsBtn.onclick = openModal;
+topSettingsBtn.onclick = openModal;
 closeModalBtn.onclick = () => settingsModal.classList.add("hidden");
+settingsModal.onclick = (e) => { if (e.target === settingsModal) settingsModal.classList.add("hidden"); };
 
 async function testConnection(url, key) {
-  testResultEl.style.color = "#9b9b9b";
-  testResultEl.textContent = "Sprawdzanie połączenia...";
+  testResultEl.style.color = "var(--text-soft)";
+  testResultEl.textContent = "Testing connection...";
   try {
     const res = await fetch(url + "/v1/models", {
       headers: { "Authorization": "Bearer " + key },
@@ -170,16 +236,14 @@ async function testConnection(url, key) {
     if (!res.ok) throw new Error("HTTP " + res.status);
     const data = await res.json();
     const count = (data.data || []).length;
-    testResultEl.style.color = "#22c55e";
-    testResultEl.textContent = "Połączono z Canvil! Dostępne modele: " + count;
-    connStatusEl.textContent = "● Połączono";
-    connStatusEl.className = "conn-status ok";
+    testResultEl.style.color = "var(--ok)";
+    testResultEl.textContent = "Connected to Canvil (" + count + " models ready).";
+    setStatus("ok", url.replace(/^https?:\/\//, ""));
     return true;
   } catch (err) {
-    testResultEl.style.color = "#ef4444";
-    testResultEl.textContent = "Brak połączenia (" + err.message + "). Sprawdź, czy Colab/serwer działa.";
-    connStatusEl.textContent = "● Rozłączono";
-    connStatusEl.className = "conn-status err";
+    testResultEl.style.color = "var(--err)";
+    testResultEl.textContent = "Connection failed (" + err.message + "). Make sure your Canvil server is running.";
+    setStatus("err", "Disconnected");
     return false;
   }
 }
@@ -197,20 +261,11 @@ saveSettingsBtn.onclick = async () => {
   settingsModal.classList.add("hidden");
 };
 
-toggleSidebarBtn.onclick = () => sidebar.classList.toggle("collapsed");
-closeSidebarBtn.onclick = () => sidebar.classList.add("collapsed");
-newChatBtn.onclick = () => {
-  activeChatId = null;
-  renderSidebar();
-  renderWelcome();
-  promptInput.focus();
-};
-
-promptInput.addEventListener("input", () => {
+function autoResize() {
   promptInput.style.height = "auto";
-  promptInput.style.height = Math.min(promptInput.scrollHeight, 180) + "px";
-});
-
+  promptInput.style.height = Math.min(promptInput.scrollHeight, 200) + "px";
+}
+promptInput.addEventListener("input", autoResize);
 promptInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) {
     e.preventDefault();
@@ -223,10 +278,9 @@ composerEl.addEventListener("submit", async (e) => {
   const text = promptInput.value.trim();
   if (!text) return;
 
-  const model = modelSelect.value;
   let chat = chats.find(c => c.id === activeChatId);
   if (!chat) {
-    chat = { id: "c_" + Date.now(), title: text.slice(0, 36), messages: [] };
+    chat = { id: "c_" + Date.now(), title: text.slice(0, 42), messages: [] };
     chats.unshift(chat);
     activeChatId = chat.id;
   }
@@ -234,14 +288,18 @@ composerEl.addEventListener("submit", async (e) => {
   chat.messages.push({ role: "user", content: text });
   saveChats();
   renderSidebar();
-  if (chat.messages.length === 1) messagesEl.innerHTML = "";
-  appendMessageDom("user", text);
+  if (chat.messages.length === 1) {
+    threadEl.innerHTML = "";
+    chatTitleBar.textContent = chat.title;
+  }
+  appendMessage("user", text);
 
   promptInput.value = "";
-  promptInput.style.height = "auto";
+  autoResize();
   sendBtn.disabled = true;
 
-  const contentEl = appendMessageDom("assistant", "Generowanie odpowiedzi...", "Canvil • " + model);
+  const model = selectedModel;
+  const contentEl = appendMessage("assistant", "_Thinking..._", "Canvil • " + model);
   const cfg = getConfig();
   let fullReply = "";
 
@@ -260,8 +318,7 @@ composerEl.addEventListener("submit", async (e) => {
     });
     if (!res.ok) throw new Error("HTTP " + res.status + ": " + await res.text());
 
-    connStatusEl.textContent = "● Połączono";
-    connStatusEl.className = "conn-status ok";
+    setStatus("ok", cfg.url.replace(/^https?:\/\//, ""));
 
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -285,7 +342,7 @@ composerEl.addEventListener("submit", async (e) => {
           if (delta) {
             fullReply += delta;
             contentEl.innerHTML = renderMarkdown(fullReply);
-            messagesEl.scrollTop = messagesEl.scrollHeight;
+            threadEl.scrollTop = threadEl.scrollHeight;
           }
         } catch {}
       }
@@ -294,14 +351,15 @@ composerEl.addEventListener("submit", async (e) => {
     chat.messages.push({ role: "assistant", content: fullReply, model: "Canvil • " + model });
     saveChats();
   } catch (err) {
-    connStatusEl.textContent = "● Błąd połączenia";
-    connStatusEl.className = "conn-status err";
-    contentEl.innerHTML = '<span style="color:#ef4444">Błąd połączenia z serwerem Canvil: ' + escapeHtml(err.message) + '<br><br>Kliknij <strong>⚙ Połączenie</strong> i wklej aktualny link z Google Colab (lub uruchom serwer lokalnie).</span>';
+    setStatus("err", "Connection error");
+    contentEl.innerHTML =
+      '<p style="color:var(--err)">Could not reach Canvil server (' + escapeHtml(err.message) +
+      '). Click <strong>Connect</strong> in the top-right corner and enter your running server URL.</p>';
   } finally {
     sendBtn.disabled = false;
   }
 });
 
-// Start
+// Init
 renderSidebar();
-renderMessages();
+renderThread();
